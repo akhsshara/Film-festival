@@ -6,33 +6,28 @@
 POST {{base}}/api/profiles
 Content-Type: application/json
 
-{
-  "name": "Mira Sen",
-  "email": "mira@example.test",
-  "bio": "Independent documentary filmmaker",
-  "tags": ["documentary"]
-}
+{"name":"Mira Sen","email":"mira@example.test","bio":"Independent documentary filmmaker","tags":["documentary"]}
 
-### List profiles
-GET {{base}}/api/profiles
+### Page profiles
+GET {{base}}/api/profiles?page=0&size=2
 
-### Get profile
+### Read profile
 GET {{base}}/api/profiles/{{profileId}}
 
 ### Replace profile
 PUT {{base}}/api/profiles/{{profileId}}
 Content-Type: application/json
 
-{"name":"Mira Sen","email":"mira@example.test","bio":"Independent documentary filmmaker","tags":["documentary"]}
+{"name":"Mira Sen","email":"mira@example.test","bio":"Documentary filmmaker","tags":["documentary"]}
 
 ### Patch profile
 PATCH {{base}}/api/profiles/{{profileId}}
 Content-Type: application/json
 
-{"bio":"Documentary filmmaker"}
+{"bio":"Documentary filmmaker based in Mumbai"}
 
 ### Search profiles
-GET {{base}}/api/profiles/search?tag=DoCuMeNtArY
+GET {{base}}/api/profiles/search?tag=DoCuMeNtArY&page=0&size=2
 
 ### Create listing
 POST {{base}}/api/listings
@@ -40,44 +35,86 @@ Content-Type: application/json
 
 {"title":"Night Market","synopsis":"Short documentary about an evening market","tags":["short-film"],"ownerId":{{profileId}}}
 
-### List listings
-GET {{base}}/api/listings
+### Page listings
+GET {{base}}/api/listings?page=0&size=2
 
-### Get listing
+### Read listing
 GET {{base}}/api/listings/{{listingId}}
 
 ### Replace listing
 PUT {{base}}/api/listings/{{listingId}}
 Content-Type: application/json
 
-{"title":"Night Market","synopsis":"Short documentary about an evening market","tags":["short-film"],"ownerId":{{profileId}}}
+{"title":"Market Lights","synopsis":"A short film about an evening market","tags":["short-film"],"ownerId":{{profileId}}}
 
 ### Patch listing
 PATCH {{base}}/api/listings/{{listingId}}
 Content-Type: application/json
 
-{"title":"Market Lights"}
+{"title":"Night Market"}
 
 ### Search listings
-GET {{base}}/api/listings/search?tag=SHORT-FILM
+GET {{base}}/api/listings/search?tag=SHORT-FILM&page=0&size=2
 
-### Listings for an owner
-GET {{base}}/api/listings/by-owner/{{profileId}}
+### Listings for owner
+GET {{base}}/api/listings/by-owner/{{profileId}}?page=0&size=2
 
 ### No matches
 GET {{base}}/api/listings/search?tag=animation
 
-### Missing owner
+### Beyond the last page
+GET {{base}}/api/listings?page=99&size=2
+
+### Invalid page (400)
+GET {{base}}/api/profiles?page=-1
+
+### Invalid size (400)
+GET {{base}}/api/listings?size=101
+
+### Invalid ID (400)
+GET {{base}}/api/profiles/0
+
+### Missing owner (404)
 GET {{base}}/api/listings/by-owner/999999
 
-### Duplicate email (409 after creating the profile)
+### Duplicate email (409 after creating profile)
 POST {{base}}/api/profiles
 Content-Type: application/json
 
-{"name":"Mira Sen","email":"MIRA@example.test","tags":["documentary"]}
+{"name":"Mira Sen","email":"MIRA@example.test","bio":"Documentary filmmaker","tags":["documentary"]}
 
-### Invalid input (400)
+### Invalid create (400)
 POST {{base}}/api/profiles
 Content-Type: application/json
 
-{"name":"","email":"invalid","tags":[]}
+{"name":"X","email":"invalid","bio":"x","tags":[]}
+
+### Incomplete replacement (400)
+PUT {{base}}/api/listings/{{listingId}}
+Content-Type: application/json
+
+{"title":"New title"}
+
+### Explicit null (400)
+PATCH {{base}}/api/profiles/{{profileId}}
+Content-Type: application/json
+
+{"bio":null}
+
+### Clear tags
+PATCH {{base}}/api/listings/{{listingId}}
+Content-Type: application/json
+
+{"tags":[]}
+
+### Empty patch
+PATCH {{base}}/api/listings/{{listingId}}
+Content-Type: application/json
+
+{}
+
+### Malformed JSON (400)
+POST {{base}}/api/profiles
+Content-Type: application/json
+
+{broken

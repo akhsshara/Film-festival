@@ -9,7 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import java.nio.file.Path;
-import java.util.Set;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DatabaseRestartTest {
@@ -24,12 +24,12 @@ class DatabaseRestartTest {
         try (var app = start(url)) {
             var profile = app.getBean(FilmmakerProfileService.class).create(
                     new FilmmakerProfileCreateRequest("Mira Sen", "mira@example.test",
-                            "Independent documentary filmmaker", Set.of("documentary")));
+                            "Independent documentary filmmaker", List.of("documentary")));
             profileId = profile.id();
             listingId = app.getBean(FilmEntryService.class).create(
                     new FilmEntryCreateRequest("Night Market",
                             "Short documentary about an evening market",
-                            Set.of("short-film"), profileId)).id();
+                            List.of("short-film"), profileId)).id();
         }
         try (var app = start(url)) {
             var listing = app.getBean(FilmEntryService.class).findById(listingId);

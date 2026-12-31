@@ -2,19 +2,18 @@ package edu.sst.filmfestivalsubmissionportal.controller;
 
 import edu.sst.filmfestivalsubmissionportal.dto.*;
 import edu.sst.filmfestivalsubmissionportal.service.FilmEntryService;
+import edu.sst.filmfestivalsubmissionportal.validation.TrimmedLength;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/listings")
 public class FilmEntryController {
     private final FilmEntryService service;
 
-    public FilmEntryController(FilmEntryService service) {
-        this.service = service;
-    }
+    public FilmEntryController(FilmEntryService service) { this.service = service; }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -23,32 +22,35 @@ public class FilmEntryController {
     }
 
     @GetMapping
-    public List<FilmEntryResponse> findAll() {
-        return service.findAll();
+    public FilmEntryPageResponse findAll(@RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return service.findAll(page, size);
     }
 
     @GetMapping("/{id}")
-    public FilmEntryResponse findById(@PathVariable Long id) {
-        return service.findById(id);
-    }
+    public FilmEntryResponse findById(@PathVariable @Positive Long id) { return service.findById(id); }
 
     @PutMapping("/{id}")
-    public FilmEntryResponse replace(@PathVariable Long id, @Valid @RequestBody FilmEntryReplaceRequest request) {
+    public FilmEntryResponse replace(@PathVariable @Positive Long id, @Valid @RequestBody FilmEntryReplaceRequest request) {
         return service.replace(id, request);
     }
 
     @PatchMapping("/{id}")
-    public FilmEntryResponse patch(@PathVariable Long id, @Valid @RequestBody FilmEntryPatchRequest request) {
+    public FilmEntryResponse patch(@PathVariable @Positive Long id, @Valid @RequestBody FilmEntryPatchRequest request) {
         return service.patch(id, request);
     }
 
     @GetMapping("/search")
-    public List<FilmEntryResponse> searchByTag(@RequestParam String tag) {
-        return service.searchByTag(tag);
+    public FilmEntryPageResponse searchByTag(@RequestParam @NotBlank @TrimmedLength(min = 1, max = 40) String tag,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return service.searchByTag(tag, page, size);
     }
 
     @GetMapping("/by-owner/{ownerId}")
-    public List<FilmEntryResponse> findByOwnerId(@PathVariable Long ownerId) {
-        return service.findByOwnerId(ownerId);
+    public FilmEntryPageResponse findByOwnerId(@PathVariable @Positive Long ownerId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return service.findByOwnerId(ownerId, page, size);
     }
 }

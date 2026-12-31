@@ -3,11 +3,13 @@ package edu.sst.filmfestivalsubmissionportal;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.regex.Pattern;
+import java.time.Duration;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -15,65 +17,97 @@ import static org.junit.jupiter.api.Assertions.*;
 class PortalApiTest {
     @LocalServerPort
     private int port;
-    private final HttpClient client = HttpClient.newHttpClient();
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
-    void profileAndListingWorkflow() throws Exception {
+    void workflowValidationAndPages() throws Exception {
         String profile = """
                 {"name":"Mira Sen","email":"mira@example.test",
                  "bio":"Independent documentary filmmaker","tags":["documentary"]}
                 """;
-        var created = call("POST", "/api/profiles", profile, 201);
-        long ownerId = id(created);
+        long owner = call("POST", "/api/profiles", profile, 201).path("id").asLong();
         call("POST", "/api/profiles", profile.replace("mira@", "MIRA@"), 409);
-        assertTrue(call("GET", "/api/profiles", null, 200).contains("Mira Sen"));
-        assertTrue(call("GET", "/api/profiles/" + ownerId, null, 200).contains("mira@example.test"));
-        assertTrue(call("GET", "/api/profiles/search?tag=DoCuMeNtArY", null, 200).contains("Mira Sen"));
-        assertEquals("[]", call("GET", "/api/profiles/search?tag=fiction", null, 200));
-        call("POST", "/api/profiles", "{\"name\":\"\"}", 400);
-        call("PUT", "/api/profiles/" + ownerId, profile, 200);
-        String patched = call("PATCH", "/api/profiles/" + ownerId, "{\"bio\":\"Updated bio\"}", 200);
-        assertTrue(patched.contains("Updated bio"));
-        assertTrue(patched.contains("Mira Sen"));
+        call("POST", "/api/profiles", "{\"name\":\"X\",\"email\":\"bad\",\"bio\":\"x\",\"tags\":[]}", 400);
+        call("PUT", "/api/profiles/" + owner, "{\"name\":\"Mira Sen\"}", 400);
+        call("PATCH", "/api/profiles/" + owner, "{\"bio\":null}", 400);
+        call("PATCH", "/api/profiles/" + owner, "{\"name\":\"  x  \"}", 400);
+        call("PATCH", "/api/profiles/" + owner, "{\"tags\":[\"\"]}", 400);
+        call("PATCH", "/api/profiles/" + owner, "{}", 200);
+        call("PUT", "/api/profiles/" + owner, profile, 200);
+        var updated = call("PATCH", "/api/profiles/" + owner, "{\"bio\":\"Updated biography\"}", 200);
+        assertEquals("Mira Sen", updated.path("name").asString());
+        call("POST", "/api/profiles", profile.replace("Mira Sen", "Riya Shah").replace("mira@", "riya@"), 201);
+        call("POST", "/api/profiles", profile.replace("Mira Sen", "Arun Rao").replace("mira@", "arun@"), 201);
 
         String listing = """
                 {"title":"Night Market","synopsis":"Short documentary about an evening market",
                  "tags":["short-film"],"ownerId":%d}
-                """.formatted(ownerId);
-        long listingId = id(call("POST", "/api/listings", listing, 201));
-        assertTrue(call("GET", "/api/listings", null, 200).contains("Night Market"));
-        assertTrue(call("GET", "/api/listings/" + listingId, null, 200).contains("Night Market"));
-        assertTrue(call("GET", "/api/listings/search?tag=SHORT-FILM", null, 200).contains("Night Market"));
-        assertEquals("[]", call("GET", "/api/listings/search?tag=animation", null, 200));
-        assertTrue(call("GET", "/api/listings/by-owner/" + ownerId, null, 200).contains("Night Market"));
+                """.formatted(owner);
+        long listingId = call("POST", "/api/listings", listing, 201).path("id").asLong();
+        call("POST", "/api/listings", listing.replace("Night Market", "Morning Market"), 201);
+        call("POST", "/api/listings", listing.replace("Night Market", "Street Stories"), 201);
+        call("POST", "/api/listings", "{\"title\":\"X\",\"synopsis\":\"x\",\"tags\":[],\"ownerId\":0}", 400);
+        call("PUT", "/api/listings/" + listingId, "{\"title\":\"New title\"}", 400);
+        call("PATCH", "/api/listings/" + listingId, "{\"title\":null}", 400);
+        call("PATCH", "/api/listings/" + listingId, "{\"ownerId\":0}", 400);
+        call("PATCH", "/api/listings/" + listingId, "{\"tags\":[null]}", 400);
         call("PUT", "/api/listings/" + listingId, listing, 200);
-        String updated = call("PATCH", "/api/listings/" + listingId, "{\"title\":\"Market Lights\"}", 200);
-        assertTrue(updated.contains("Market Lights"));
-        assertTrue(updated.contains("short-film"));
-        assertTrue(updated.contains("evening market"));
-        call("POST", "/api/listings", listing.replace("\"ownerId\":" + ownerId, "\"ownerId\":999999"), 404);
+        var cleared = call("PATCH", "/api/listings/" + listingId, "{\"tags\":[]}", 200);
+        assertEquals(0, cleared.path("tags").size());
+        assertEquals("Night Market", cleared.path("title").asString());
+        call("PATCH", "/api/listings/" + listingId, "{\"tags\":[\"short-film\"]}", 200);
+        call("PATCH", "/api/listings/" + listingId, "{}", 200);
+
+        checkPage("/api/profiles?page=0&size=2", 2, 3, 2);
+        checkPage("/api/profiles/search?tag=DoCuMeNtArY&page=1&size=2", 1, 3, 2);
+        checkPage("/api/listings?page=0&size=2", 2, 3, 2);
+        checkPage("/api/listings/search?tag=SHORT-FILM&page=1&size=2", 1, 3, 2);
+        checkPage("/api/listings/by-owner/" + owner + "?page=0&size=2", 2, 3, 2);
+        var first = call("GET", "/api/listings?size=2", null, 200);
+        assertEquals(listingId, first.path("content").get(0).path("id").asLong());
+        var empty = call("GET", "/api/listings/search?tag=animation", null, 200);
+        assertEquals(0, empty.path("totalPages").asInt());
+        assertTrue(empty.path("first").asBoolean());
+        assertTrue(empty.path("last").asBoolean());
+        var beyond = call("GET", "/api/listings?page=99&size=2", null, 200);
+        assertEquals(0, beyond.path("content").size());
+        assertEquals(3, beyond.path("totalElements").asLong());
+
+        for (String path : new String[]{"/api/profiles?page=-1", "/api/listings?size=0",
+                "/api/profiles/search?tag=documentary&size=101", "/api/listings/by-owner/0",
+                "/api/listings/0", "/api/profiles/nope", "/api/listings?page=abc",
+                "/api/profiles/search", "/api/listings/search?tag=",
+                "/api/profiles/search?tag=" + "a".repeat(41)}) {
+            var error = call("GET", path, null, 400);
+            assertEquals(400, error.path("status").asInt());
+            assertTrue(error.has("errors"));
+        }
         call("GET", "/api/listings/by-owner/999999", null, 404);
         call("GET", "/api/listings/999999", null, 404);
-        call("PATCH", "/api/listings/" + listingId, "{\"title\":\"\"}", 400);
-        call("GET", "/api/profiles/search?tag=", null, 400);
+        call("GET", "/api/profiles/999999", null, 404);
+        call("POST", "/api/listings", listing.replace("\"ownerId\":" + owner, "\"ownerId\":999999"), 404);
+        call("POST", "/api/profiles", "{broken", 400);
+        call("PUT", "/api/profiles", "{}", 405);
+        var unchanged = call("GET", "/api/listings/" + listingId, null, 200);
+        assertEquals("Night Market", unchanged.path("title").asString());
     }
 
-    private long id(String json) {
-        var matcher = Pattern.compile("\"id\"\\s*:\\s*(\\d+)").matcher(json);
-        assertTrue(matcher.find(), json);
-        return Long.parseLong(matcher.group(1));
+    private void checkPage(String path, int count, long total, int pages) throws Exception {
+        var result = call("GET", path, null, 200);
+        assertEquals(count, result.path("content").size());
+        assertEquals(total, result.path("totalElements").asLong());
+        assertEquals(pages, result.path("totalPages").asInt());
+        assertEquals(2, result.path("size").asInt());
     }
 
-    private String call(String method, String path, String body, int expected) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
-        if (body == null) {
-            request.method(method, HttpRequest.BodyPublishers.noBody());
-        } else {
-            request.header("Content-Type", "application/json")
-                    .method(method, HttpRequest.BodyPublishers.ofString(body));
-        }
+    private JsonNode call(String method, String path, String body, int expected) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(15));
+        if (body == null) request.method(method, HttpRequest.BodyPublishers.noBody());
+        else request.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body));
         var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(expected, response.statusCode(), method + " " + path + " " + response.body());
-        return response.body();
+        return json.readTree(response.body());
     }
 }

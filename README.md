@@ -1,44 +1,44 @@
 # Film Festival Submission Portal
 
-Lab 02 is a Spring Boot REST API for filmmaker profiles and their film listings. A profile can own several listings. Each listing belongs to one existing profile.
+Lab 03 extends the Lab 02 Spring Boot API for filmmaker profiles and film listings. A profile can own multiple listings. Every listing belongs to an existing profile.
 
 ## Run locally
 
-Install Java 17 and Maven 3. From the project folder, run
+Install Java 17 and Maven 3, then run from the project folder.
 
 ```sh
 mvn spring-boot:run
 ```
 
-The API runs at `http://localhost:8080`. The application uses a file-based H2 database at `data/film-festival`. Hibernate creates or updates the tables on startup. The database files stay on disk after stopping the application. The data directory is ignored by Git.
+The API starts at `http://localhost:8080`. H2 stores data in `data/film-festival`. Records remain after restarting. The database directory is ignored by Git.
 
-To run the tests, use
+Run the tests with
 
 ```sh
 mvn test
 ```
 
-## API
+## Routes
 
-| Method | Path | Controller method |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| POST | /api/profiles | create |
-| GET | /api/profiles | findAll |
-| GET | /api/profiles/{id} | findById |
-| PUT | /api/profiles/{id} | replace |
-| PATCH | /api/profiles/{id} | patch |
-| GET | /api/profiles/search?tag=documentary | searchByTag |
-| POST | /api/listings | create |
-| GET | /api/listings | findAll |
-| GET | /api/listings/{id} | findById |
-| PUT | /api/listings/{id} | replace |
-| PATCH | /api/listings/{id} | patch |
-| GET | /api/listings/search?tag=short-film | searchByTag |
-| GET | /api/listings/by-owner/{ownerId} | findByOwnerId |
+| POST | /api/profiles | Create profile |
+| GET | /api/profiles | Page of profiles |
+| GET | /api/profiles/{id} | Read profile |
+| PUT | /api/profiles/{id} | Replace profile |
+| PATCH | /api/profiles/{id} | Update supplied profile fields |
+| GET | /api/profiles/search?tag=documentary | Search profiles by tag |
+| POST | /api/listings | Create listing |
+| GET | /api/listings | Page of listings |
+| GET | /api/listings/{id} | Read listing |
+| PUT | /api/listings/{id} | Replace listing |
+| PATCH | /api/listings/{id} | Update supplied listing fields |
+| GET | /api/listings/search?tag=short-film | Search listings by tag |
+| GET | /api/listings/by-owner/{ownerId} | Page of an owner's listings |
 
-## Example requests
+## Try the API
 
-Create a profile with `POST /api/profiles` and content type `application/json`.
+Send JSON with `Content-Type: application/json`. Create a profile first with `POST /api/profiles`.
 
 ```json
 {
@@ -49,7 +49,7 @@ Create a profile with `POST /api/profiles` and content type `application/json`.
 }
 ```
 
-Use the ID from the response as `ownerId` in `POST /api/listings`. The example below assumes the returned ID was 1.
+Use the returned ID for `ownerId` in `POST /api/listings`. This example assumes the ID is 1.
 
 ```json
 {
@@ -60,20 +60,46 @@ Use the ID from the response as `ownerId` in `POST /api/listings`. The example b
 }
 ```
 
-For `PATCH /api/listings/1`, send `{"title":"Market Lights"}` to change the title while keeping the other fields. The [request checklist](requests/portal.http) contains examples for both resources. Update the IDs to match your responses.
+The [request checklist](requests/portal.http) includes both resources, pagination and error examples. Run requests individually and update the IDs to match your database.
 
-## DTO and update decisions
+## Validation and updates
 
-- Each resource has separate create, replace, patch and response DTOs. Responses include the generated ID. Listing responses also include the owner ID.
-- Names, emails, titles and tags are required. Bio and synopsis may be null. Tags are stored as sets and trimmed and lowercased on write. Tag searches match a whole tag without regard to case.
-- PUT replaces all editable fields. Omitting bio or synopsis sets it to null. PATCH changes only non-null fields. An explicit null in PATCH is ignored. Use PUT to clear a bio or synopsis.
-- Email addresses are trimmed and lowercased. A duplicate email returns 409. Invalid requests return 400. Missing records and missing owners return 404. Create returns 201. Successful reads and updates return 200. Searches with no matches return an empty array.
-- Listings reference profiles through a JPA many-to-one relationship. Tag searches use parameterized JPQL with distinct results.
+- Names and titles must contain 2 to 100 characters after trimming.
+- Email is required, must be valid and can contain at most 254 characters.
+- Bio and synopsis must contain 5 to 1000 characters after trimming.
+- Tags are a required array with 0 to 10 nonblank strings, each 1 to 40 characters after trimming. Tags are trimmed, lowercased and stored as a set.
+- Listing owner IDs must be positive and refer to an existing profile.
+- PUT requires the full editable state. PATCH validates supplied fields and leaves omitted fields unchanged. Explicit null is rejected for required fields. Send an empty array to clear tags. An empty PATCH object is a no-op.
+- Tag search matches the complete tag without regard to case. The search tag must contain 1 to 40 characters after trimming.
+
+## Pagination
+
+All five collection routes accept `page` and `size`. Page defaults to 0 and size to 10. Size must be between 1 and 100. Results are sorted by ID ascending in the database.
+
+For example, `GET /api/listings/search?tag=short-film&page=0&size=2` returns a page with this shape.
+
+```json
+{
+  "content": [],
+  "page": 0,
+  "size": 2,
+  "totalElements": 0,
+  "totalPages": 0,
+  "first": true,
+  "last": true
+}
+```
+
+An out-of-range page returns empty content and the matching totals. Searches with no matches return zero totals and both flags are true. A missing owner returns 404.
+
+## Error responses
+
+Errors have `status`, `message`, `path` and `errors`. Validation errors include field or parameter messages. Invalid requests return 400, missing records return 404 and duplicate emails return 409. Unexpected errors return 500 with a generic message. Framework errors retain their HTTP status.
 
 ## Verification
 
-`PortalApiTest` exercises create, list, read, replace, patch, mixed-case tag search, empty search results, invalid input, duplicate email and owner lookup over HTTP. `DatabaseRestartTest` closes and reopens the application against the same file database and checks that the profile and listing remain available.
+`PortalApiTest` covers the HTTP workflow, all five paginated routes, invalid requests, duplicate email, missing records and malformed JSON. `DatabaseRestartTest` checks file persistence across application restarts. `GlobalExceptionHandlerTest` checks the response for a simulated unexpected exception.
 
 ## Lab submission
 
-Push the repository to GitHub and confirm the instructor can access it. Copy the full commit hash with `git rev-parse HEAD` after pushing. The [Lab 02 submission form](https://forms.gle/M1NUFd5hSbPWFdeH8) asks for your full name, SST email, SST roll number, repository URL and the full hash of the pushed commit.
+Push the final commit and confirm the instructor can access the repository. Use `git rev-parse HEAD` to get the full pushed commit hash. The [Lab 03 submission form](https://forms.gle/1PNFhnn17jXfssFX7) asks for your full name, SST email, SST roll number, GitHub URL and commit hash.
